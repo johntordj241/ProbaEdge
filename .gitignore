@@ -10,3 +10,12 @@ __pycache__/
 # Build / test outputs
 .pytest_cache/
 dist/
+
+# Local virtual environments
+.venv/
+venv/
+
+# Local diagnostics and temporary scripts
+.tmp*
+_tmp*
+openai_status.txt
