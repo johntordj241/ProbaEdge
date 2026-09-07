@@ -14,7 +14,7 @@ try:
 except ImportError:  # pragma: no cover - compat pour anciennes versions
     OpenAI = None  # type: ignore[assignment]
 
-OPENAI_API_KEY_ENV = "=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"
+OPENAI_API_KEY_ENV = "OPENAI_API_KEY"
 SYSTEM_PROMPT = (
     "Tu es l'assistant IA de Proba Edge. Tu produis une analyse claire et actionnable "
     "en trois points maximum : 1) dynamique et score probable, 2) opportunité ou absence d'edge, "
