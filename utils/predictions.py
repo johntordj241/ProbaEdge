@@ -3561,8 +3561,6 @@ def show_predictions(
         )
         fixture = selected.get("data", {})
         fixture_id_raw = selected.get("id")
-    fixture = selected.get("data", {})
-    fixture_id_raw = selected.get("id")
     if not fixture or not fixture_id_raw:
         st.info("Selectionnez un match valable.")
         return
