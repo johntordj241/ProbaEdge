@@ -13,15 +13,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import api_calls
-from .prediction_model import (
-    aggregate_poisson_markets,
-    compute_league_baseline,
-    compute_team_strength,
-    poisson_matrix,
-)
+
 
 SOURCE = "automatic_ml_collection"
-MODEL = "standings_poisson_v1"
 DEFAULT_DB = Path(".probaedge-ml") / "evaluation.sqlite3"
 
 _SCHEMA = """
@@ -133,32 +127,6 @@ def _standings(payload: Any, league_id: int, season: int) -> list[dict]:
     return []
 
 
-def _project(standings: list[dict], teams: dict) -> tuple | None:
-    sides = [_dict(teams.get(side)) for side in ("home", "away")]
-    ids = [_positive_id(side.get("id")) for side in sides]
-    names = [str(side.get("name") or "").strip() for side in sides]
-    if not all(ids) or ids[0] == ids[1] or not all(names):
-        return None
-    by_id = {_positive_id(_dict(row.get("team")).get("id")): row for row in standings}
-    if not all(i in by_id for i in ids):
-        return None
-    baseline = compute_league_baseline(standings)
-    lambdas = []
-    for i, advantage in enumerate((1.10, 1.0)):
-        opp = by_id[ids[1 - i]]["all"]
-        strength = compute_team_strength(
-            by_id[ids[i]], ids[i], names[i], baseline,
-            opponent_def=opp["goals"]["against"] / opp["played"],
-            team_rating=1500.0, delta_elo=0.0, home_advantage=advantage, elo_alpha=0.0,
-        )
-        lambdas.append(strength.lambda_value)
-    probs = aggregate_poisson_markets(poisson_matrix(*lambdas, mode="uni"))
-    values = tuple(probs[side] for side in ("home", "draw", "away"))
-    if not all(math.isfinite(x) and 0 <= x <= 1 for x in values) or not math.isclose(sum(values), 1.0):
-        return None
-    return (*names, *values, *lambdas)
-
-
 def _connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
@@ -174,6 +142,8 @@ def collect(
     now: Callable[[], datetime] = utc_now,
     fixtures: Callable[[int, int], Any] | None = None,
     standings: Callable[[int, int], Any] | None = None,
+    projector: Callable[..., Any] | None = None,
+    intensity_weights: dict | None = None,
 ) -> dict:
     if not scopes or any(not _positive_id(league) or not 1900 <= season <= 2100 for league, season in scopes):
         raise ValueError("Indiquez au moins une compétition et sa saison.")
@@ -181,6 +151,10 @@ def collect(
         raise ValueError("La fenêtre doit être comprise entre 1 et 168 heures.")
     get_fixtures = fixtures or api_calls.get_fixtures
     get_standings = standings or api_calls.get_standings
+    if projector is None:
+        from .predictions import project_prematch_for_collection
+
+        projector = project_prematch_for_collection
     count: Counter = Counter()
     by_scope: dict[str, dict[str, int]] = {}
     with closing(_connect(database)) as conn:
@@ -239,15 +213,27 @@ def collect(
                     standings_rows = _standings(get_standings(league_id, season), league_id, season)
                     if not standings_rows:
                         count["unavailable_standings"] += 1
-                projection = _project(standings_rows, _dict(row.get("teams")))
-                if projection is None:
+                projection = projector(row, standings_rows, league_id, season, intensity_weights) if standings_rows else None
+                if not projection:
                     count["missing_inputs"] += 1
                     continue
+                actual_kickoff = _date(projection.get("kickoff"))
                 captured = now()
-                if captured >= kickoff:
+                if actual_kickoff is None or not captured < actual_kickoff:
                     count["missed_kickoff"] += 1
                     continue
-                home, away, ph, pd, pa, lh, la = projection
+                if actual_kickoff > captured + timedelta(hours=horizon_hours):
+                    continue
+                home, away = projection.get("home_team"), projection.get("away_team")
+                probs = projection["probabilities"]
+                ph, pd, pa = (probs.get(key) for key in ("home", "draw", "away"))
+                if not home or not away or not all(
+                    isinstance(value, (int, float)) and math.isfinite(value) and 0 <= value <= 1
+                    for value in (ph, pd, pa)
+                ) or not math.isclose(ph + pd + pa, 1.0, abs_tol=1e-8):
+                    count["missing_inputs"] += 1
+                    continue
+                lh, la = projection["lambda_home"], projection["lambda_away"]
                 with conn:
                     inserted = conn.execute(
                         """INSERT INTO snapshots(
@@ -255,8 +241,8 @@ def collect(
                             source,model_version,prob_home,prob_draw,prob_away,
                             feature_lambda_home,feature_lambda_away
                         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(fixture_id) DO NOTHING""",
-                        (fixture_id, league_id, season, home, away, kickoff.isoformat(), captured.isoformat(),
-                         SOURCE, MODEL, ph, pd, pa, lh, la),
+                        (fixture_id, league_id, season, home, away, actual_kickoff.isoformat(), captured.isoformat(),
+                         SOURCE, projection["model_version"], ph, pd, pa, lh, la),
                     ).rowcount
                 if inserted:
                     existing[fixture_id] = (captured.isoformat(), None)

@@ -47,8 +47,17 @@ def main() -> None:
     try:
         scopes = resolve_favorites(args.profile) if args.favorites else args.competition
         print("Périmètre : " + ", ".join(f"{league}:{season}" for league, season in scopes), flush=True)
+        intensity_weights = None
+        if args.profile.is_file():
+            profile = json.loads(args.profile.read_text(encoding="utf-8-sig"))
+            from utils.profile import _normalize_intensity_weights
+            if isinstance(profile, dict):
+                intensity_weights = _normalize_intensity_weights(profile.get("intensity_weights"))
         while True:
-            result = collect(args.db, scopes, horizon_hours=args.horizon_hours)
+            result = collect(
+                args.db, scopes, horizon_hours=args.horizon_hours,
+                intensity_weights=intensity_weights,
+            )
             print(json.dumps(result, ensure_ascii=False), flush=True)
             if args.interval_minutes is None:
                 if result["changes"].get("unavailable_fixtures") or result["changes"].get("unavailable_standings"):

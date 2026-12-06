@@ -447,11 +447,14 @@ def _load_fixture_with_details(
     fallback: Dict[str, Any],
     *,
     cache_ttl_seconds: int = 45,
+    session_cache: bool = True,
 ) -> Tuple[Dict[str, Any], Optional[datetime], str]:
-    try:
-        cache_store = st.session_state.setdefault("_fixture_details_cache", {})
-    except Exception:
-        cache_store = _LOCAL_FIXTURE_CACHE
+    cache_store = _LOCAL_FIXTURE_CACHE
+    if session_cache:
+        try:
+            cache_store = st.session_state.setdefault("_fixture_details_cache", {})
+        except Exception:
+            pass
     now = datetime.now(PARIS_TZ)
     cache_entry = cache_store.get(fixture_id)
     if not cache_entry:
@@ -3218,6 +3221,148 @@ def _render_engagement_panel(fixture_id: int, share_context: Dict[str, Any]) -> 
             st.error(f"Echec X : {err}")
 
 
+def _compute_prediction_projection(
+    fixture, status, standings_block, injuries_home, injuries_away, intensity_weights
+):
+    """The same probability calculation for the UI and the collection job."""
+    home_team = fixture["teams"]["home"]
+    away_team = fixture["teams"]["away"]
+    home_id, away_id = home_team["id"], away_team["id"]
+    home_strength, away_strength, _ = expected_goals_from_standings(
+        standings_block,
+        int(home_id),
+        int(away_id),
+        home_team.get("name", "Equipe A"),
+        away_team.get("name", "Equipe B"),
+    )
+    context = apply_context_adjustments(
+        home_strength,
+        away_strength,
+        fixture,
+        injuries_home=injuries_home,
+        injuries_away=injuries_away,
+    )
+    pressure_metrics = _live_match_pressure(
+        fixture,
+        int(home_id),
+        int(away_id),
+        status.get("elapsed"),
+    )
+    markov_meta = {
+        "red_cards_home": sum(
+            1
+            for note in context.red_cards
+            if str(home_team.get("name", "")).lower() in note.lower()
+        ),
+        "red_cards_away": sum(
+            1
+            for note in context.red_cards
+            if str(away_team.get("name", "")).lower() in note.lower()
+        ),
+    }
+
+    projection = project_match_outcome(
+        home_strength,
+        away_strength,
+        goals_home=status["home_goals"],
+        goals_away=status["away_goals"],
+        status_short=status["short"],
+        elapsed=status.get("elapsed"),
+        context_adjustments=context,
+        pressure_metrics=pressure_metrics,
+        markov_meta=markov_meta,
+    )
+    if isinstance(projection, tuple):
+        if len(projection) == 3:
+            projection_probs, top_scores, projection_matrix = projection
+        elif len(projection) == 2:
+            projection_probs, top_scores = projection
+            projection_matrix = None
+        else:
+            projection_probs, top_scores, projection_matrix = projection, [], None
+    else:
+        projection_probs, top_scores, projection_matrix = projection, [], None
+
+    markets = _markets_from_matrix(
+        projection_matrix,
+        status["home_goals"],
+        status["away_goals"],
+    )
+    markets.update(projection_probs)
+    intensity_snapshot = _match_intensity_score_with_weights(
+        home_strength.lambda_value,
+        away_strength.lambda_value,
+        markets,
+        weights=intensity_weights,
+        is_live=status["short"] in LIVE_STATUS_CODES,
+    )
+    calibration_meta = {
+        "lambda_home": home_strength.lambda_value,
+        "lambda_away": away_strength.lambda_value,
+        "elo_home": getattr(home_strength, "elo_rating", 0.0),
+        "elo_away": getattr(away_strength, "elo_rating", 0.0),
+        "delta_elo": getattr(home_strength, "delta_elo", 0.0),
+        "pressure_score": float(
+            pressure_metrics.get("score", 0.0) if pressure_metrics else 0.0
+        ),
+        "intensity_score": float(intensity_snapshot.get("score", 0.0)),
+    }
+    uncalibrated = projection_probs
+    projection_probs = calibrate_match_probabilities(
+        projection_probs, markets, meta=calibration_meta
+    )
+    markets.update(
+        {key: projection_probs.get(key, 0.0) for key in ("home", "draw", "away")}
+    )
+    return (
+        home_strength, away_strength, context, pressure_metrics, markov_meta,
+        projection_probs, top_scores, projection_matrix, markets, intensity_snapshot,
+        calibration_meta, projection_probs is not uncalibrated,
+    )
+
+
+def _get_projection_injuries(league_id, season, team_id):
+    try:
+        return get_injuries(league_id, season, int(team_id)) or []
+    except Exception:
+        return []
+
+
+def project_prematch_for_collection(fixture, standings, league_id, season, intensity_weights):
+    """Compute a pre-match snapshot without calling the UI or wager workflows."""
+    fixture_id = int(fixture["fixture"]["id"])
+    fixture, _, origin = _load_fixture_with_details(fixture_id, fixture, session_cache=False)
+    status = _status_details(fixture)
+    raw = fixture.get("fixture") or {}
+    if origin not in {"api", "cache"} or raw.get("id") != fixture_id or (raw.get("status") or {}).get("short") != "NS":
+        return None
+    if status["elapsed"] or status["home_goals"] or status["away_goals"] or not standings:
+        return None
+    if weather.is_available():
+        _attach_weather_to_fixture(fixture)
+    home, away = fixture["teams"]["home"], fixture["teams"]["away"]
+    covered = {(row.get("team") or {}).get("id") for row in standings}
+    if home.get("id") not in covered or away.get("id") not in covered:
+        return None
+    h, a, _, _, _, probs, _, _, _, _, _, calibrated = _compute_prediction_projection(
+        fixture, status, standings,
+        _get_projection_injuries(league_id, season, home["id"]),
+        _get_projection_injuries(league_id, season, away["id"]),
+        intensity_weights,
+    )
+    return {
+        "kickoff": raw.get("date"),
+        "home_team": home.get("name"),
+        "away_team": away.get("name"),
+        "probabilities": probs,
+        "lambda_home": h.lambda_value,
+        "lambda_away": a.lambda_value,
+        "model_version": (
+            "probaedge_predictions_v1_calibrated" if calibrated else "probaedge_predictions_v1_base"
+        ),
+    }
+
+
 def show_predictions(
     default_league_id: Optional[int] = None,
     default_season: Optional[int] = None,
@@ -3623,16 +3768,8 @@ def show_predictions(
         st.warning("Impossible d'identifier les equipes.")
         return
 
-    def _team_injuries(team_id: int) -> list[dict[str, Any]]:
-        if not team_id:
-            return []
-        try:
-            return get_injuries(league_id, season, int(team_id)) or []
-        except Exception:
-            return []
-
-    injuries_home: list[dict[str, Any]] = _team_injuries(int(home_id))
-    injuries_away: list[dict[str, Any]] = _team_injuries(int(away_id))
+    injuries_home = _get_projection_injuries(league_id, season, home_id)
+    injuries_away = _get_projection_injuries(league_id, season, away_id)
 
     status = _status_details(fixture)
     quick_reference = (
@@ -3662,94 +3799,14 @@ def show_predictions(
     if isinstance(standings_raw, list) and standings_raw:
         standings_block = standings_raw[0].get("league", {}).get("standings", [[]])[0]
 
-    home_strength, away_strength, baseline = expected_goals_from_standings(
-        standings_block,
-        int(home_id),
-        int(away_id),
-        home_team.get("name", "Equipe A"),
-        away_team.get("name", "Equipe B"),
-    )
-    context = apply_context_adjustments(
-        home_strength,
-        away_strength,
-        fixture,
-        injuries_home=injuries_home,
-        injuries_away=injuries_away,
-    )
-    pressure_metrics = _live_match_pressure(
-        fixture,
-        int(home_id),
-        int(away_id),
-        status.get("elapsed"),
+    (
+        home_strength, away_strength, context, pressure_metrics, markov_meta,
+        projection_probs, top_scores, projection_matrix, markets, intensity_snapshot,
+        calibration_meta, _,
+    ) = _compute_prediction_projection(
+        fixture, status, standings_block, injuries_home, injuries_away, get_intensity_weights()
     )
     baseline_probs = _api_probability_snapshot(fixture_id)
-
-    markov_meta = {
-        "red_cards_home": sum(
-            1
-            for note in context.red_cards
-            if str(home_team.get("name", "")).lower() in note.lower()
-        ),
-        "red_cards_away": sum(
-            1
-            for note in context.red_cards
-            if str(away_team.get("name", "")).lower() in note.lower()
-        ),
-    }
-
-    projection = project_match_outcome(
-        home_strength,
-        away_strength,
-        goals_home=status["home_goals"],
-        goals_away=status["away_goals"],
-        status_short=status["short"],
-        elapsed=status.get("elapsed"),
-        context_adjustments=context,
-        pressure_metrics=pressure_metrics,
-        markov_meta=markov_meta,
-    )
-    if isinstance(projection, tuple):
-        if len(projection) == 3:
-            projection_probs, top_scores, projection_matrix = projection
-        elif len(projection) == 2:
-            projection_probs, top_scores = projection
-            projection_matrix = None
-        else:
-            projection_probs, top_scores, projection_matrix = projection, [], None
-    else:
-        projection_probs, top_scores, projection_matrix = projection, [], None
-
-    markets = _markets_from_matrix(
-        projection_matrix,
-        status["home_goals"],
-        status["away_goals"],
-    )
-    markets.update(projection_probs)
-    intensity_weights = get_intensity_weights()
-    intensity_snapshot = _match_intensity_score_with_weights(
-        home_strength.lambda_value,
-        away_strength.lambda_value,
-        markets,
-        weights=intensity_weights,
-        is_live=status["short"] in LIVE_STATUS_CODES,
-    )
-    calibration_meta = {
-        "lambda_home": home_strength.lambda_value,
-        "lambda_away": away_strength.lambda_value,
-        "elo_home": getattr(home_strength, "elo_rating", 0.0),
-        "elo_away": getattr(away_strength, "elo_rating", 0.0),
-        "delta_elo": getattr(home_strength, "delta_elo", 0.0),
-        "pressure_score": float(
-            pressure_metrics.get("score", 0.0) if pressure_metrics else 0.0
-        ),
-        "intensity_score": float(intensity_snapshot.get("score", 0.0)),
-    }
-    projection_probs = calibrate_match_probabilities(
-        projection_probs, markets, meta=calibration_meta
-    )
-    markets.update(
-        {key: projection_probs.get(key, 0.0) for key in ("home", "draw", "away")}
-    )
     intervals = probability_confidence_interval(
         home_strength,
         away_strength,
