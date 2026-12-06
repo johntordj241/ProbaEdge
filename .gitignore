@@ -19,3 +19,7 @@ venv/
 .tmp*
 _tmp*
 openai_status.txt
+
+# Journal local de collecte prospective ML
+.probaedge-ml/
+/evaluation_ml.csv
