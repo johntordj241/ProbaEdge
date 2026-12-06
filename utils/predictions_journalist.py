@@ -25,6 +25,20 @@ def show_predictions_with_journalist(
             df["fixture_date"], utc=True, errors="coerce"
         )
 
+        # Une ligne incomplète ne doit pas créer une équipe vide ni casser le tri.
+        for column in ("home_team", "away_team"):
+            df[column] = df[column].map(
+                lambda value: value.strip() if isinstance(value, str) else ""
+            )
+        df = df.loc[
+            df["fixture_date"].notna()
+            & df["home_team"].ne("")
+            & df["away_team"].ne("")
+        ].copy()
+        if df.empty:
+            st.info("Aucun match exploitable pour l’analyse journalistique.")
+            return
+
         journalist = JournalistAnalyzer(df)
 
         # Interface pour sélectionner un match

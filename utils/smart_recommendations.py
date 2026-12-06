@@ -34,7 +34,7 @@ def score_match_for_recommendation(match: Dict[str, Any]) -> Dict[str, Any]:
         if ml_confidence is None:
             return {"score": 0, "reason": "Pas de prédiction ML", "confidence": None}
 
-        confidence_pct = ml_confidence * 100
+        confidence_pct = ml_confidence  # Le moteur ML renvoie déjà une valeur sur 100.
 
         # Score de base: la confiance du modèle
         score = confidence_pct  # 0-100
@@ -143,12 +143,13 @@ def get_top_recommendations(
     # Créer DataFrame pour affichage
     df_data = []
     for i, match in enumerate(top_matches, 1):
+        confidence = match.get("_confidence_pct")
         df_data.append(
             {
                 "#": i,
                 "Match": f"{match.get('home_team', 'N/A')} vs {match.get('away_team', 'N/A')}",
                 "Ligue": match.get("league_name", "N/A"),
-                "Confiance ML": f"{match.get('_confidence_pct', 0):.1f}%",
+                "Confiance ML": f"{confidence:.1f}%" if confidence is not None else "Non disponible",
                 "Score": f"{match.get('_recommendation_score', 0):.0f}",
                 "Recommandation": match.get("_recommendation_type", "?"),
                 "Raison": match.get("_recommendation_reason", ""),
@@ -217,8 +218,14 @@ def render_smart_recommendations_ui(
         st.dataframe(df, use_container_width=True, hide_index=True)
 
         # Sélection du match
-        if auto_select and len(top_matches) > 0:
-            selected_match = top_matches[0]
+        if auto_select:
+            selected_match = next(
+                (match for match in top_matches if match.get("_confidence_pct") is not None),
+                None,
+            )
+            if selected_match is None:
+                st.info("Aucune confiance ML disponible. Choisissez un match manuellement.")
+                return None
             st.success(
                 f"✅ Auto-sélectionné: {selected_match.get('home_team')} vs {selected_match.get('away_team')}"
             )
