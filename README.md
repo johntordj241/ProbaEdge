@@ -2,6 +2,15 @@
 
 ProbaEdge est un tableau de bord Streamlit pour explorer les données de football, produire des probabilités et suivre des **simulations avant match**. Il ne place pas de paris.
 
+## État de la version candidate · 19 décembre 2026
+
+1. **Dépôt :** la copie de travail de cette branche a été nettoyée. La branche principale et l’historique public n’ont pas été nettoyés dans cette intervention. Ne pas utiliser le dépôt comme vitrine avant d’avoir traité l’historique.
+2. **Installation :** vérifiée depuis un clone neuf sous Windows avec Python 3.11. Le contrôle des dépendances et les **42 tests** passent. L’affichage de la démo et son filtre ont aussi été vérifiés.
+3. **Simulations :** dans **Analyse ML**, cette version permet de consulter les prévisions enregistrées avant le coup d’envoi, leur statut et le score final lorsqu’il est disponible. La démo utilise des données fictives. Le [premier contrôle du journal local](docs/validation-ml.md#premier-contrôle-du-journal-local) vérifie le calcul, pas la fiabilité du modèle.
+4. **Vitrine :** version `0.1.0-candidate` documentée et démo disponible sur cette branche. Les deux captures d’interface restent à ajouter au dépôt. Aucune licence déclarée, aucune version GitHub publiée.
+
+Ces changements sont sur la branche de revue. Ils ne sont ni fusionnés dans `main`, ni déployés sur l’application hébergée.
+
 ## Démarrer avec Python 3.11
 
 Depuis le dossier du dépôt :
