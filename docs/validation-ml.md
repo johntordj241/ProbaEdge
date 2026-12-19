@@ -10,3 +10,7 @@ Le journal collecte les probabilités émises avant le coup d’envoi. Le rappro
 4. Publier les dates, les volumes, la couverture par compétition et les incertitudes. Un bon taux de réussite ne suffit pas à démontrer la rentabilité.
 
 La démo d’interface est fictive, exclue de toute évaluation. Aucun résultat de validation sur le nouveau journal n'est revendiqué ici.
+
+## Premier contrôle du journal local
+
+Exécuter `python -m scripts.evaluate_ml_simulations --since <date ISO avec fuseau>` après avoir choisi une date postérieure à l'entraînement. Le script compare le 1N2 à une référence uniforme fixe, séparément par version. Cette référence minimale ne remplace ni une référence métier ni un échantillon de validation suffisamment large. Le script ignore démos, résultats sans scores définitifs et prévisions saisies après le coup d’envoi.
