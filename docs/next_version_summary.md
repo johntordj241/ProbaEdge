@@ -1,44 +1,18 @@
-# Next Version – Enhancements Overview
+# ProbaEdge : état et prochaines étapes
 
-This document synthesizes the improvements discussed for a future major release of the football app. It groups the work by theme, highlights expected outcomes, and sketches a delivery timeline (≈3–4 weeks full‑time).
+_Mis à jour le 19 décembre 2026. Ce document fait foi pour le candidat `0.1.0-candidate` ; le [rapport généré automatiquement](roadmap.md) est un document historique, pas un relevé de livraison._
 
-## 1. IA & Modélisation
-- Étendre `analyse_match_with_ai` avec des scénarios “what‑if” (carton rouge, météo extrême, but rapide) pour quantifier l’impact sur les probabilités et les conseils.
-- Ajouter un second moteur de prédiction (ex. modèle gradient boosting ou réseau léger local) pour comparer ses sorties avec l’IA OpenAI et déclencher des alertes en cas de divergence.
-- Historiser les réponses IA et exposer un tableau de calibrage (prédictions vs résultats) dans `Performance IA`.
+| Ordre | Chantier | État vérifié |
+|---|---|---|
+| 1 | Assainir le dépôt | Fichiers temporaires, environnement Python, données de comptes et deux fichiers de cache retirés de la branche candidate. Historique de l’ancien dépôt non assaini ; aucun partage de vitrine recommandé en l’état. |
+| 2 | Vérifier l’installation | Sur un clone neuf Windows / Python 3.11 : dépendances installées, `pip check` sans erreur et 42 tests réussis. La démo et son filtre ont été contrôlés. |
+| 3 | Voir et mesurer les simulations | Le journal match par match est dans **Analyse ML** sur la branche candidate. Premier relevé local : 49 prévisions sur 5 compétitions, 4 scores finaux et 45 en attente. Voir le [protocole et le résultat exploratoire](validation-ml.md). La collecte ne réentraîne pas le modèle. |
+| 4 | Préparer la vitrine | Démo fictive intégrée, aucun pari réel ; captures d’interface à intégrer. La [version candidate](../CHANGELOG.md) n’a été ni fusionnée ni déployée. Aucune licence déclarée. |
 
-## 2. Personnalisation bankroll & alertes
-- Autoriser plusieurs profils de bankroll/stratégies par utilisateur, chacun avec ses paramètres (montant, méthode Kelly/flat, limites).
-- Offrir des alertes push (email/Telegram/Webhook) quand un edge dépasse un seuil configurable ou lorsqu’un pari suivi atteint un état critique (cashout, blessure, etc.).
-- Enrichir le suivi session avec des “scènes” sauvegardées (filtres + sélection de paris) pour revenir rapidement à une configuration.
+## Conditions avant partage ou publication
 
-## 3. Données enrichies
-- Intégrer des flux complémentaires : cotes bookmakers temps réel, ratings joueurs, forme des équipes, météo avancée pour améliorer blessures/contexte.
-- Compléter la section blessure avec des temps de retour estimés et les positions affectées.
-- Construire un historique visuel des performances IA vs résultats réels par compétition afin de mesurer la valeur ajoutée.
+- Confirmer que tout identifiant anciennement exposé a été sécurisé. Publier depuis une copie sans historique ancien ou traiter cet historique avec l’accord du propriétaire ; une branche nettoyée ne retire pas les anciennes révisions du dépôt public.
+- Ajouter les captures de la vraie interface en mode démo et vérifier qu’aucune donnée de compte ou clé n’y figure.
+- Si des résultats de performance sont présentés, les vérifier sur des matchs postérieurs à l’entraînement avec une référence définie à l’avance et publier le volume. Le contrôle sur quatre matchs ne permet aucune conclusion de fiabilité ni de rentabilité.
 
-## 4. Expérience utilisateur
-- Optimiser les pages clés (Predictions, Buteurs) pour mobile/tablette et préparer un mode PWA pour un suivi depuis le terrain.
-- Ajouter un mode sombre/clair configurable et des préférences utilisateur persistées (nombre de matchs, filtres par compétition).
-- Simplifier la navigation avec des “quick actions” (Demander l’avis de l’IA, Rafraîchir les cotes, Ajouter au combiné) accessibles depuis la carte match.
-
-## 5. Engagement & Diffusion (réseaux sociaux / mails)
-- Brancher le module `notify_event` sur des connecteurs (Twitter/X, Facebook, Telegram, Discord, Email/SMS) pour pousser automatiquement les meilleurs edges, alertes live ou bilans journaliers directement depuis l’app.
-- Offrir un éditeur de templates (pré‑match, live update, bilan, cashout, “résultats du jour”) avec fusion des stats IA, des cotes et des recommandations pour publier/l’envoyer en un clic.
-- Historiser les posts envoyés et mesurer leur performance (ouverture email, clic, reach social) afin d’ajuster le ton et rendre l’expérience addictive.
-- Proposer un “mode broadcast” : sélectionne un match, clique “Partager” et publie instantanément la carte IA + tips sur les canaux activés.
-
-## 6. Qualité logicielle & opérations
-- Couvrir `utils/prediction_model.py`, `utils/predictions.py` et les modules IA/banque de paris avec des tests unitaires + tests de régression sur données enregistrées.
-- Mettre en place une CI (GitHub Actions) qui exécute tests, linting et vérifie la présence des clés d’environnement nécessaires avant déploiement Streamlit.
-- Ajouter des scripts de validation (sanity check des cotes, comparaison API/cache) exécutables avant release.
-
-## 6. Planning indicatif
-| Semaine | Focus principal | Détails |
-|--------|-----------------|---------|
-| 1 | Cadrage & architecture | Définition des scénarios IA, choix du modèle secondaire, design des flux d’alertes, cartographie des nouvelles sources de données. |
-| 2 | Implémentation IA & backend | Intégration scénario “what‑if”, moteur secondaire, stockage des analyses, premiers endpoints d’alertes. |
-| 3 | UX, personnalisation & engagement | Multi-bankroll, scènes sauvegardées, PWA/mobile, quick actions, intégration des flux de données enrichies, connecteurs sociaux/email + templates de diffusion. |
-| 4 | Tests, CI/CD, stabilisation | Couverture de tests, GitHub Actions, scripts de validation, polishing UI et documentation release. |
-
-**Durée totale estimée** : 3 à 4 semaines selon la profondeur de chaque lot. Chaque bloc peut être livré de manière incrémentale si une priorité se dégage (ex. IA + alertes avant UX).
+Les idées des versions futures restent dans l’historique Git de ce fichier ; elles ne sont pas déclarées livrées.
