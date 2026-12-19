@@ -1,6 +1,7 @@
 """Page Streamlit pour analyse complète du modèle ML"""
 
 import streamlit as st
+from utils.ml_simulation_ui import show_simulation_journal
 from utils.ml_dashboard import (
     show_ml_model_stats,
     show_betting_type_performance,
@@ -30,6 +31,8 @@ Il utilise **6 features optimales** pour prédire la confiance de vos sélection
 """
 )
 
+show_simulation_journal(st)
+
 # Section des stats globales
 st.markdown("---")
 st.markdown("## 📈 Performance Globale du Modèle")
@@ -47,7 +50,7 @@ with stats_cols[1]:
     st.metric(
         "Accuracy",
         f"{MODEL_STATS['accuracy']*100:.1f}%",
-        help="Pourcentage de prédictions correctes sur les 411 paris",
+        help="Précision rapportée dans le rapport historique",
     )
 
 with stats_cols[2]:
@@ -68,8 +71,7 @@ st.info(
     """
 ✅ **Interprétation:** 
 - Un ROC-AUC de 69.6% signifie que le modèle classe correctement 69.6% des paires (réussi vs échoué)
-- Le modèle surpasse largement l'aléatoire (50%) et même les modèles basiques (55-60%)
-- 60.6% de win rate sur 411 paris = modèle fiable et profitable
+- Ces chiffres historiques ne démontrent ni la performance sur de nouveaux matchs ni la rentabilité.
 """
 )
 
